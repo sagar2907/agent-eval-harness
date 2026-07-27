@@ -1,0 +1,24 @@
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Run artifacts. Traces are regenerable and would bloat the repo.
+traces/*
+!traces/.gitkeep
+results/*
+!results/.gitkeep
+
+# EXCEPTION: test fixtures are committed on purpose. They make the
+# harness test suite deterministic and runnable with zero API calls.
+!tests/fixtures/**
+
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
