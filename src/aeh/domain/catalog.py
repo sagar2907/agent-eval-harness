@@ -194,7 +194,7 @@ _HAND_ORDERS: list[Order] = [
 ]
 
 
-def _generate_filler(count: int = 22) -> list[Order]:
+def _generate_filler(count: int = 30) -> list[Order]:
     """Deterministic bulk orders so lookups have realistic negative space.
 
     Seeded RNG only — never `random` module state from elsewhere.
