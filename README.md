@@ -143,6 +143,7 @@ is deliberately **not** a `TransientError`, so a sweep aborts with
 
 | Document | Contents |
 |---|---|
+| **[LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md)** | **Start here** — the whole project from first principles ([PDF](Agent_Eval_Harness_Learning_Guide.pdf)) |
 | [OPERATING_ON_FREE_TIER.md](docs/OPERATING_ON_FREE_TIER.md) | Rate limits, four failures, what the constraint forced |
 | [FAILURE_TAXONOMY.md](docs/FAILURE_TAXONOMY.md) | The 11 categories, priority order, detection notes |
 | [JUDGE_DESIGN.md](docs/JUDGE_DESIGN.md) | Rubric, bias controls, calibration protocol, limitations |
@@ -153,7 +154,7 @@ is deliberately **not** a `TransientError`, so a sweep aborts with
 
 ## Honest status
 
-**Working and verified end-to-end.** 137 tests passing, all offline. The
+**Working and verified end-to-end.** 200 tests passing, all offline. The
 agent, checks, taxonomy, judge, runner, CI gate, and dashboard all run;
 a live smoke test and pilot sweeps confirm the full path against real
 models.
@@ -194,6 +195,6 @@ python scripts/run_eval.py --sample 40         # stratified sweep
 python scripts/run_eval.py --from-traces RUN   # rescore, zero API calls
 python scripts/compare_runs.py results/x.json  # regression gate
 python scripts/label_cli.py --run RUN          # hand-label for kappa
-pytest tests/ -q                               # 137 tests, no network
+pytest tests/ -q                               # 200 tests, no network
 streamlit run dashboard/app.py                 # dashboard
 ```
