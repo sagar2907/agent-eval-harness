@@ -61,6 +61,13 @@ def parse_args() -> argparse.Namespace:
     )
     p.add_argument("--from-traces", metavar="RUN_ID", help="rescore archived traces")
     p.add_argument(
+        "--otel",
+        metavar="ENDPOINT",
+        nargs="?",
+        const="",
+        help="export spans over OTLP (defaults to OTEL_EXPORTER_OTLP_ENDPOINT)",
+    )
+    p.add_argument(
         "--trials",
         type=int,
         default=1,
@@ -195,6 +202,17 @@ def main() -> int:
         reliability=reliability,
         notes=notes,
     )
+    if args.otel is not None and traces:
+        from aeh.otel import export_run
+
+        results = export_run(traces, endpoint=args.otel or None)
+        sent = sum(r.spans for r in results if r.exported)
+        if sent:
+            print(f"\notel       : exported {sent} spans")
+        else:
+            reason = results[0].reason if results else "no traces"
+            print(f"\notel       : not exported ({reason})")
+
     path = result.save(ROOT / "results")
     summary = result.summary()
 
