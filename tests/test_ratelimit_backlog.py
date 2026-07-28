@@ -71,16 +71,42 @@ def test_reward_never_drops_below_the_configured_pace():
     assert limiter.snapshot()["interval_s"] >= 2.0 - 1e-6
 
 
-def test_sweep_shaped_workload_completes_promptly():
-    """End-to-end shape: throttle burst, then 20 paced requests must drain
-    in seconds rather than stalling."""
+def test_sweep_shaped_workload_drains_without_stalling():
+    """End-to-end shape: throttle burst, then 20 paced requests must drain.
+
+    Asserts on the limiter's OWN accounting rather than wall-clock elapsed
+    time. An earlier version of this test measured `time.monotonic()` and
+    failed once when the host suspended mid-run — the limiter was correct
+    and the clock was not. A flaky test in a project about measurement
+    reliability is worse than no test, so the assertion now targets the
+    quantity actually under test: total time the limiter *chose* to wait.
+    """
     limiter = AdaptiveRateLimiter(requests_per_minute=1200)  # 0.05s base
     for _ in range(4):
         limiter.penalise(retry_after_s=0.3)
 
+    for _ in range(20):
+        limiter.acquire()
+        limiter.reward()
+
+    # Deterministic: the limiter's own ledger, immune to host scheduling.
+    assert limiter.state.total_waited_s < 6.0, (
+        f"limiter scheduled {limiter.state.total_waited_s:.1f}s of waiting"
+    )
+    # And it recovered rather than staying throttled.
+    assert limiter.snapshot()["interval_s"] <= 0.05 + 1e-6
+
+
+def test_drain_is_bounded_in_wall_clock_too():
+    """A loose wall-clock sanity check, generously bounded.
+
+    Kept as a smoke test that nothing sleeps unexpectedly, but with a wide
+    margin so ordinary host scheduling cannot fail it. The precise
+    behaviour is pinned by the ledger-based test above.
+    """
+    limiter = AdaptiveRateLimiter(requests_per_minute=1200)
     start = time.monotonic()
     for _ in range(20):
         limiter.acquire()
         limiter.reward()
-    elapsed = time.monotonic() - start
-    assert elapsed < 6.0, f"drained too slowly: {elapsed:.1f}s"
+    assert time.monotonic() - start < 30.0

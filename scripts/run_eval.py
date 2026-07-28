@@ -52,6 +52,13 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--resume", action="store_true")
     p.add_argument("--no-judge", action="store_true")
     p.add_argument("--judge-sample", type=int, default=40)
+    p.add_argument(
+        "--judge-orderings",
+        type=int,
+        default=2,
+        help="rubric orderings per judged reply (2 = forward+reverse; "
+        ">2 adds seeded random permutations, at 1 judge call each)",
+    )
     p.add_argument("--from-traces", metavar="RUN_ID", help="rescore archived traces")
     p.add_argument(
         "--trials",
@@ -153,7 +160,7 @@ def main() -> int:
             assert_family_separation(agent_model, judge_client.model)
             judge_model = judge_client.model
             cache = JudgeCache(ROOT / "data" / "judge_cache.json")
-            judge = Judge(judge_client, cache=cache)
+            judge = Judge(judge_client, cache=cache, n_orderings=args.judge_orderings)
 
             judged_ids = {
                 c.case_id

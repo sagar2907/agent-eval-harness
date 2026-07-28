@@ -114,7 +114,7 @@ def test_consistent_agent_holds_pass_hat_k(tmp_path):
     case = make_case()
     client = TrialAwareClient(fail_on_trials=set())
 
-    by_case, notes = run_repeated(
+    by_case, _ = run_repeated(
         [case], client, "rel-ok", trials=3, traces_root=tmp_path, concurrency=1
     )
     report = reliability_report(by_case, {case.case_id: case})
