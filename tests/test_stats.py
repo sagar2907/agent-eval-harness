@@ -249,4 +249,4 @@ def test_flakiest_cases_are_ranked_first():
         "mostly_pass": [True, True, True, False],
     }
     report = flakiness(trials)
-    assert list(report["flaky_cases"])[0] == "coin"
+    assert next(iter(report["flaky_cases"])) == "coin"

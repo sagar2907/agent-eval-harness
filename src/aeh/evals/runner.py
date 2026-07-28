@@ -75,6 +75,7 @@ class SweepResult:
     n_cases: int
     outcomes: list[CaseOutcome] = field(default_factory=list)
     judge_biases: dict[str, Any] = field(default_factory=dict)
+    reliability: dict[str, Any] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
 
     # ---- headline metrics ------------------------------------------------
@@ -84,6 +85,20 @@ class SweepResult:
         if not self.outcomes:
             return 0.0
         return round(sum(o.passed for o in self.outcomes) / len(self.outcomes), 4)
+
+    def pass_rate_ci(self) -> dict[str, Any]:
+        """Bootstrap CI around the pass rate.
+
+        A bare pass rate invites over-reading. Reporting the interval
+        alongside it makes the sample size visible in the number itself.
+        """
+        from aeh.evals.stats import bootstrap_proportion_ci
+
+        if not self.outcomes:
+            return {}
+        return bootstrap_proportion_ci(
+            [o.passed for o in self.outcomes]
+        ).to_dict()
 
     @property
     def total_cost(self) -> float:
@@ -141,6 +156,8 @@ class SweepResult:
             "judge_model": self.judge_model,
             "n_cases": self.n_cases,
             "pass_rate": self.pass_rate,
+            "pass_rate_ci": self.pass_rate_ci(),
+            "reliability": self.reliability,
             "cost_per_task_usd": self.cost_per_task,
             "total_cost_usd": self.total_cost,
             "latency_p50_ms": self.latency_percentile(50),
@@ -305,6 +322,90 @@ def judge_traces(
     return verdicts, notes
 
 
+def run_repeated(
+    cases: Sequence[Case],
+    client,
+    run_id: str,
+    trials: int,
+    *,
+    traces_root: Path | str = "traces",
+    concurrency: int = 2,
+    max_turns: int = 10,
+    resume: bool = False,
+    progress: Callable[[str], None] | None = None,
+) -> tuple[dict[str, list[Trace]], list[str]]:
+    """Run every case `trials` times, for pass^k and flakiness.
+
+    A single sweep reports pass@1, which answers "did it work?" but not
+    "does it work *reliably*?" — and for an agent that must be right every
+    time, the second question is the one that matters. tau-bench's pass^k
+    ("all k attempts succeeded") exposes the gap: an agent passing 90% of
+    individual attempts clears all 8 attempts only ~57% of the time.
+
+    Trials are stored under `{run_id}/trial-{i}` so each is an ordinary
+    run directory — the existing resume, replay and scoring paths work on
+    them unchanged.
+    """
+    by_case: dict[str, list[Trace]] = {c.case_id: [] for c in cases}
+    notes: list[str] = []
+
+    for trial in range(1, trials + 1):
+        if progress:
+            progress(f"\ntrial {trial}/{trials}")
+        trial_id = f"{run_id}/trial-{trial}"
+        traces, trial_notes = run_sweep(
+            cases,
+            client,
+            trial_id,
+            traces_root=traces_root,
+            concurrency=concurrency,
+            max_turns=max_turns,
+            resume=resume,
+            progress=progress,
+        )
+        notes.extend(f"trial {trial}: {n}" for n in trial_notes)
+        for trace in traces:
+            by_case.setdefault(trace.case_id, []).append(trace)
+
+        # A daily quota abort in one trial makes later trials pointless;
+        # the partial data is still valid at lower k.
+        if any("ABORTED" in n for n in trial_notes):
+            notes.append(
+                f"stopped after trial {trial}/{trials}; pass^k computed up to "
+                f"the trials actually completed"
+            )
+            break
+
+    return by_case, notes
+
+
+def reliability_report(
+    by_case: dict[str, list[Trace]], cases_by_id: dict[str, Case]
+) -> dict[str, Any]:
+    """pass^k and flakiness from repeated trials."""
+    from aeh.evals.stats import flakiness, pass_hat_k
+
+    outcomes: dict[str, list[bool]] = {}
+    for case_id, traces in by_case.items():
+        case = cases_by_id.get(case_id)
+        if case is None or not traces:
+            continue
+        outcomes[case_id] = [run_checks(t, case).passed for t in traces]
+
+    if not outcomes:
+        return {}
+
+    curve = pass_hat_k(outcomes)
+    flake = flakiness(outcomes)
+    return {
+        "trials_per_case": min(len(v) for v in outcomes.values()),
+        "pass_hat_k": [p.to_dict() for p in curve],
+        "flakiness": flake,
+        # The headline: how much apparent quality is really inconsistency.
+        "consistency_gap_at_max_k": curve[-1].consistency_gap if curve else None,
+    }
+
+
 def build_result(
     run_id: str,
     started_at: str,
@@ -313,6 +414,7 @@ def build_result(
     agent_model: str,
     judge_model: str | None = None,
     verdicts: dict[str, JudgeVerdict] | None = None,
+    reliability: dict[str, Any] | None = None,
     notes: Sequence[str] = (),
 ) -> SweepResult:
     verdicts = verdicts or {}
@@ -363,6 +465,7 @@ def build_result(
         judge_model=judge_model,
         n_cases=len(outcomes),
         outcomes=outcomes,
+        reliability=reliability or {},
         notes=list(notes),
     )
 

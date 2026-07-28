@@ -21,6 +21,12 @@ select = [
 ignore = [
     "E501",   # line length is handled by the formatter, not the linter
     "B008",   # function call in default arg — dataclass field() is fine
+    # Ambiguous-unicode rules. This project deliberately uses en dashes in
+    # rendered CI comments ("58–85%") and Greek letters for standard
+    # statistical notation (α for significance, κ for Cohen's kappa).
+    # Both are correct typography in their context, not homoglyph errors.
+    "RUF001", # ambiguous character in a string
+    "RUF002", # ambiguous character in a docstring
 ]
 
 [tool.ruff.lint.per-file-ignores]

@@ -22,7 +22,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from aeh.evals.cases import DEFAULT_PATH, GoldenSet
 from aeh.evals.judge import Judge, JudgeCache
-from aeh.evals.runner import build_result, judge_traces, run_sweep
+from aeh.evals.runner import (
+    build_result,
+    judge_traces,
+    reliability_report,
+    run_repeated,
+    run_sweep,
+)
 from aeh.providers.factory import (
     agent_model_name,
     assert_family_separation,
@@ -47,6 +53,13 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--no-judge", action="store_true")
     p.add_argument("--judge-sample", type=int, default=40)
     p.add_argument("--from-traces", metavar="RUN_ID", help="rescore archived traces")
+    p.add_argument(
+        "--trials",
+        type=int,
+        default=1,
+        help="run each case N times for pass^k reliability (costs Nx the "
+        "tokens; 3-5 is usually enough to expose the consistency gap)",
+    )
     return p.parse_args()
 
 
@@ -82,6 +95,7 @@ def main() -> int:
     print(f"cases      : {len(cases)}  (split={args.split})")
 
     notes: list[str] = []
+    reliability: dict = {}
 
     # ---- agent pass -------------------------------------------------------
     if args.from_traces:
@@ -97,18 +111,38 @@ def main() -> int:
         client = build_agent_client()
         agent_model = client.model
         print(f"agent      : {client.provider}/{client.model}")
-        print("\nrunning agent...")
-        traces, run_notes = run_sweep(
-            cases,
-            client,
-            run_id,
-            traces_root=ROOT / "traces",
-            concurrency=args.concurrency,
-            max_turns=args.max_turns,
-            resume=args.resume,
-            progress=lambda m: print(m, flush=True),
-        )
-        notes.extend(run_notes)
+
+        if args.trials > 1:
+            print(f"trials     : {args.trials} per case (pass^k reliability)")
+            print("\nrunning agent...")
+            by_case, run_notes = run_repeated(
+                cases,
+                client,
+                run_id,
+                trials=args.trials,
+                traces_root=ROOT / "traces",
+                concurrency=args.concurrency,
+                max_turns=args.max_turns,
+                resume=args.resume,
+                progress=lambda m: print(m, flush=True),
+            )
+            notes.extend(run_notes)
+            reliability = reliability_report(by_case, cases_by_id)
+            # First trial is the headline run; the rest only feed pass^k.
+            traces = [runs[0] for runs in by_case.values() if runs]
+        else:
+            print("\nrunning agent...")
+            traces, run_notes = run_sweep(
+                cases,
+                client,
+                run_id,
+                traces_root=ROOT / "traces",
+                concurrency=args.concurrency,
+                max_turns=args.max_turns,
+                resume=args.resume,
+                progress=lambda m: print(m, flush=True),
+            )
+            notes.extend(run_notes)
 
     # ---- judge pass -------------------------------------------------------
     verdicts: dict = {}
@@ -151,6 +185,7 @@ def main() -> int:
         agent_model=agent_model,
         judge_model=judge_model,
         verdicts=verdicts,
+        reliability=reliability,
         notes=notes,
     )
     path = result.save(ROOT / "results")
@@ -176,6 +211,26 @@ def main() -> int:
         print("\nfailure taxonomy:")
         for key, count in summary["failure_distribution"].items():
             print(f"    {key:<26} {count}")
+
+    reliability_block = summary.get("reliability") or {}
+    if reliability_block.get("pass_hat_k"):
+        trials = reliability_block["trials_per_case"]
+        print(f"\nreliability ({trials} trials per case):")
+        print("      k    pass^k   if independent")
+        for row in reliability_block["pass_hat_k"]:
+            print(f"    {row['k']:>3}  {row['pass_hat_k']:>8.1%}  "
+                  f"{row['predicted_if_independent']:>14.1%}")
+        flake = reliability_block.get("flakiness", {})
+        print(f"    flaky cases     {flake.get('n_flaky', 0)} / "
+              f"{flake.get('n_cases', 0)} ({flake.get('flaky_rate', 0):.1%})")
+        gap = reliability_block.get("consistency_gap_at_max_k")
+        if gap is not None:
+            print(f"    consistency gap {gap:.1%}  (pass@1 minus pass^k)")
+
+    interval = summary.get("pass_rate_ci") or {}
+    if interval:
+        print(f"\npass rate 95% CI  {interval['low']:.1%} - {interval['high']:.1%}"
+              f"  (half-width {interval['half_width']:.1%}, n={interval['n']})")
 
     if summary["judge_mean_score"] is not None:
         print(f"\njudge mean score  {summary['judge_mean_score']:.2f} / 5"

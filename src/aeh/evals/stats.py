@@ -32,8 +32,9 @@ Implemented with numpy only — no scipy — so the CI job stays light.
 from __future__ import annotations
 
 import math
+from collections.abc import Sequence
 from dataclasses import asdict, dataclass
-from typing import Any, Sequence
+from typing import Any
 
 import numpy as np
 
@@ -57,7 +58,7 @@ class ConfidenceInterval:
     def half_width(self) -> float:
         return round((self.high - self.low) / 2, 4)
 
-    def overlaps(self, other: "ConfidenceInterval") -> bool:
+    def overlaps(self, other: ConfidenceInterval) -> bool:
         return not (self.high < other.low or other.high < self.low)
 
     def __str__(self) -> str:
@@ -239,7 +240,7 @@ class PowerAnalysis:
         z_b = _z_for(self.power)
         p = self.baseline_rate
         variance = p * (1 - p) + (p - effect) * (1 - p + effect)
-        return int(math.ceil(((z_a + z_b) ** 2 * variance) / (effect**2)))
+        return math.ceil(((z_a + z_b) ** 2 * variance) / (effect**2))
 
 
 def power_analysis(
@@ -402,12 +403,12 @@ def _z_for(confidence: float) -> float:
 __all__ = [
     "ConfidenceInterval",
     "PairedTest",
-    "PowerAnalysis",
     "PassAtK",
+    "PowerAnalysis",
     "bootstrap_proportion_ci",
-    "wilson_interval",
-    "mcnemar_exact",
-    "power_analysis",
-    "pass_hat_k",
     "flakiness",
+    "mcnemar_exact",
+    "pass_hat_k",
+    "power_analysis",
+    "wilson_interval",
 ]
