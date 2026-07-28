@@ -11,8 +11,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from aeh.agent.loop import LOOP_THRESHOLD, AgentRunner  # noqa: E402
-from aeh.providers.replay import ScriptedClient, ScriptedTurn  # noqa: E402
+from aeh.agent.loop import LOOP_THRESHOLD, AgentRunner
+from aeh.providers.replay import ScriptedClient, ScriptedTurn
 
 
 def run(turns, max_turns=10, case_id="t-1", user="Help me return order A-1000."):

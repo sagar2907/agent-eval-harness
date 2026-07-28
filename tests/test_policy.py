@@ -18,8 +18,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from aeh.domain.catalog import CUSTOMERS, ORDERS  # noqa: E402
-from aeh.domain.policy import (  # noqa: E402
+from aeh.domain.catalog import CUSTOMERS, ORDERS
+from aeh.domain.policy import (
     REFUND_AUTO_CAP,
     evaluate,
     evaluate_order,

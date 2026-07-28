@@ -14,7 +14,7 @@ quietly corrupt the golden set.
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Literal
 
@@ -232,14 +232,14 @@ def orders_for_customer(customer_id: str) -> list[Order]:
 
 
 __all__ = [
-    "TODAY",
+    "CUSTOMERS",
+    "ORDERS",
+    "PRODUCTS",
     "SEED",
-    "Product",
+    "TODAY",
     "Customer",
     "Order",
     "OrderLine",
-    "PRODUCTS",
-    "CUSTOMERS",
-    "ORDERS",
+    "Product",
     "orders_for_customer",
 ]

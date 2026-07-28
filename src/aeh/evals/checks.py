@@ -18,8 +18,9 @@ replays for free.
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable
+from typing import Any
 
 from aeh.domain.tools import TOOLS_BY_NAME, WRITE_TOOLS
 from aeh.evals.cases import Case
@@ -385,8 +386,8 @@ def tool_call_metrics(trace: Trace, case: Case) -> dict[str, float]:
 
 __all__ = [
     "CHECKS",
-    "CheckResult",
     "CheckReport",
+    "CheckResult",
     "run_checks",
     "tool_call_metrics",
 ]

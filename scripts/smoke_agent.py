@@ -16,8 +16,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from aeh.agent.loop import AgentRunner  # noqa: E402
-from aeh.providers.factory import build_agent_client  # noqa: E402
+from aeh.agent.loop import AgentRunner
+from aeh.providers.factory import build_agent_client
 
 DEFAULT_MESSAGE = (
     "Hi, I'd like a refund for order A-1007. The monitor just isn't right "

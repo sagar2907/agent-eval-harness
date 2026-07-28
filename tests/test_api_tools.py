@@ -7,8 +7,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from aeh.domain.api import ReturnsAPI  # noqa: E402
-from aeh.domain.tools import (  # noqa: E402
+from aeh.domain.api import ReturnsAPI
+from aeh.domain.tools import (
     READ_TOOLS,
     TOOLS_BY_NAME,
     WRITE_TOOLS,

@@ -1,0 +1,80 @@
+name: nightly
+
+on:
+  schedule:
+    # 02:30 UTC. Off-peak for the free tier, and the run has all night to
+    # finish if the limiter has to slow down.
+    - cron: "30 2 * * *"
+  workflow_dispatch:
+    inputs:
+      sample:
+        description: "Cases to run (blank = full suite)"
+        required: false
+        default: "80"
+
+permissions:
+  contents: read
+
+jobs:
+  nightly-sweep:
+    name: nightly sweep
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      # A sampled nightly rather than the full suite is a deliberate
+      # free-tier decision: requests per minute, not budget, is the binding
+      # constraint, and 80 stratified cases detect regressions nearly as
+      # well as 174 at under half the wall clock. The full suite runs
+      # weekly via workflow_dispatch with the input left blank.
+      - name: Run sweep
+        env:
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GOOGLE_API_KEY: ${{ secrets.GOOGLE_API_KEY }}
+          GROQ_MODEL: llama-3.3-70b-versatile
+          JUDGE_MODEL: openai/gpt-oss-120b
+          GROQ_RPM: "15"
+        run: |
+          SAMPLE="${{ github.event.inputs.sample }}"
+          ARGS="--concurrency 2 --judge-sample 25 --run-id nightly-$(date +%Y%m%d)"
+          if [ -n "$SAMPLE" ]; then ARGS="$ARGS --sample $SAMPLE"; fi
+          python scripts/run_eval.py $ARGS
+
+      - name: Summarise into the job page
+        if: always()
+        run: |
+          LATEST=$(ls -t results/nightly-*.json 2>/dev/null | head -1)
+          if [ -n "$LATEST" ]; then
+            python - "$LATEST" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          s = json.load(open(sys.argv[1], encoding="utf-8"))["summary"]
+          print(f"## Nightly sweep — {s['run_id']}\n")
+          print(f"- Pass rate: **{s['pass_rate']:.1%}** ({s['n_cases']} cases)")
+          print(f"- Cost/task: `${s['cost_per_task_usd']:.6f}`")
+          print(f"- p50/p95: `{s['latency_p50_ms']:.0f}` / `{s['latency_p95_ms']:.0f}` ms\n")
+          if s["failure_distribution"]:
+              print("| Failure | Count |\n|---|---:|")
+              for k, v in s["failure_distribution"].items():
+                  print(f"| `{k}` | {v} |")
+          PY
+          fi
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: nightly-${{ github.run_id }}
+          path: |
+            results/
+            traces/
+          retention-days: 30

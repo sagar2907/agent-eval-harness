@@ -8,8 +8,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from aeh.providers.base import Message, Price, ToolCall, Usage  # noqa: E402
-from aeh.trace import Trace  # noqa: E402
+from aeh.providers.base import Message, Price, ToolCall, Usage
+from aeh.trace import Trace
 
 
 def build_trace() -> Trace:

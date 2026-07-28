@@ -19,8 +19,9 @@ Two design decisions worth knowing:
 from __future__ import annotations
 
 import time
+from collections.abc import Iterable
 from dataclasses import dataclass, field
-from typing import Any, Iterable, Literal, Protocol, runtime_checkable
+from typing import Any, Literal, Protocol, runtime_checkable
 
 Role = Literal["system", "user", "assistant", "tool"]
 StopReason = Literal["end_turn", "tool_use", "max_tokens", "error"]
@@ -75,7 +76,7 @@ class Usage:
     cached_input_tokens: int = 0
     cost_usd: float = 0.0
 
-    def __add__(self, other: "Usage") -> "Usage":
+    def __add__(self, other: Usage) -> Usage:
         return Usage(
             input_tokens=self.input_tokens + other.input_tokens,
             output_tokens=self.output_tokens + other.output_tokens,
@@ -226,3 +227,31 @@ class RateLimited(TransientError):
     def __init__(self, message: str, retry_after_s: float | None = None) -> None:
         super().__init__(message)
         self.retry_after_s = retry_after_s
+
+
+class QuotaExhausted(ProviderError):
+    """A budget that will not replenish within the run — a daily cap.
+
+    Deliberately NOT a subclass of TransientError. A per-minute limit is
+    worth waiting out; a per-day limit is not. Groq answers both with HTTP
+    429, and the only thing distinguishing them is the message body, so
+    without this split a sweep politely retries a daily cap for twenty
+    minutes per call and reports a transport failure at the end instead of
+    the one fact that matters: the budget is gone until tomorrow.
+    """
+
+    def __init__(self, message: str, *, scope: str = "day", used: int | None = None,
+                 limit: int | None = None, retry_after_s: float | None = None) -> None:
+        super().__init__(message)
+        self.scope = scope
+        self.used = used
+        self.limit = limit
+        self.retry_after_s = retry_after_s
+
+    def human_summary(self) -> str:
+        parts = [f"{self.scope} quota exhausted"]
+        if self.used is not None and self.limit is not None:
+            parts.append(f"{self.used:,}/{self.limit:,} tokens used")
+        if self.retry_after_s:
+            parts.append(f"resets in ~{self.retry_after_s / 60:.0f} min")
+        return "; ".join(parts)

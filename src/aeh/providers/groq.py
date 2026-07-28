@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any
 
 import httpx
@@ -28,6 +29,7 @@ from aeh.providers.base import (
     Message,
     Price,
     ProviderError,
+    QuotaExhausted,
     RateLimited,
     StopReason,
     ToolCall,
@@ -35,6 +37,7 @@ from aeh.providers.base import (
     TransientError,
     Usage,
 )
+from aeh.providers.ratelimit import limiter_for
 
 ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 
@@ -55,14 +58,57 @@ _FINISH_REASONS: dict[str, StopReason] = {
 }
 
 
+_DAILY_MARKERS = ("per day", "tokens per day", "TPD", "requests per day", "RPD")
+
+
+def _daily_quota_error(
+    response: httpx.Response, retry_after: float | None
+) -> QuotaExhausted | None:
+    """Distinguish a daily cap from a per-minute burst limit.
+
+    Groq returns HTTP 429 for both. Only the message body says which, e.g.
+    "rate limit reached ... on tokens per day (TPD): Limit 100000,
+    Used 99088". A per-minute limit is worth waiting out; a daily one is
+    not, and treating them alike makes a sweep spend twenty minutes per
+    call discovering it is out of budget.
+    """
+    try:
+        message = response.json()["error"]["message"]
+    except (ValueError, KeyError, TypeError):
+        return None
+    if not any(marker.lower() in message.lower() for marker in _DAILY_MARKERS):
+        return None
+
+    used = limit = None
+    found = re.search(r"Limit\s+(\d+)", message)
+    if found:
+        limit = int(found.group(1))
+    found = re.search(r"Used\s+(\d+)", message)
+    if found:
+        used = int(found.group(1))
+
+    scope = "day"
+    return QuotaExhausted(
+        message.split(". Please try again")[0],
+        scope=scope,
+        used=used,
+        limit=limit,
+        retry_after_s=retry_after,
+    )
+
+
 class GroqClient(BaseClient):
     provider = "groq"
+
+    #: Retries are the last line of defence; the limiter is the first.
+    max_retries = 6
 
     def __init__(
         self,
         model: str | None = None,
         api_key: str | None = None,
         timeout: float = 120.0,
+        requests_per_minute: float | None = None,
     ) -> None:
         self.model = model or os.getenv("GROQ_MODEL", "llama-3.3-70b-versatile")
         self._key = api_key or os.getenv("GROQ_API_KEY", "")
@@ -70,6 +116,74 @@ class GroqClient(BaseClient):
             raise ProviderError("GROQ_API_KEY is not set")
         self.price = PRICES.get(self.model, DEFAULT_PRICE)
         self._http = httpx.Client(timeout=timeout)
+        rpm = requests_per_minute or float(os.getenv("GROQ_RPM", "25"))
+        tpm = float(os.getenv("GROQ_TPM", "12000"))
+        # Shared across every thread in a sweep — a per-client limiter
+        # would pace each worker independently and enforce nothing.
+        self._limiter = limiter_for(f"groq/{self.model}", rpm, tokens_per_minute=tpm)
+
+    @property
+    def rate_limit_stats(self) -> dict:
+        return self._limiter.snapshot()
+
+    @staticmethod
+    def _estimate_tokens(body: dict[str, Any]) -> int:
+        """Rough token cost of a request, for pre-flight pacing.
+
+        ~4 characters per token on the serialised payload, plus the output
+        allowance. Crude, but it only has to be close enough to pace with —
+        `record_actual_tokens` corrects the window from the real usage as
+        soon as the response lands.
+        """
+        try:
+            payload = json.dumps(body, default=str)
+        except (TypeError, ValueError):
+            payload = str(body)
+        return len(payload) // 4 + int(body.get("max_tokens", 0))
+
+    def _send(self, body: dict[str, Any]) -> httpx.Response:
+        """One paced HTTP call, with the limiter kept informed."""
+        # Prefer the limiter's learned figure over the char heuristic
+        # once it has seen real responses; the heuristic runs ~3x high.
+        estimated = self._limiter.suggested_estimate or self._estimate_tokens(body)
+        self._limiter.acquire(estimated_tokens=estimated)
+        try:
+            response = self._http.post(
+                ENDPOINT,
+                headers={"Authorization": f"Bearer {self._key}"},
+                json=body,
+            )
+        except httpx.HTTPError as exc:
+            raise TransientError(f"groq transport: {exc}") from exc
+
+        self._limiter.observe_headers(response.headers)
+        if response.status_code == 429:
+            retry_after = _retry_after(response)
+            daily = _daily_quota_error(response, retry_after)
+            if daily is not None:
+                # Not retryable within this run — surface it immediately.
+                raise daily
+            self._limiter.penalise(retry_after)
+            raise RateLimited("groq rate limit", retry_after_s=retry_after)
+        if response.status_code >= 500:
+            self._limiter.penalise()
+            raise TransientError(f"groq {response.status_code}: {response.text[:200]}")
+        if response.status_code != 200:
+            raise ProviderError(f"groq {response.status_code}: {response.text[:400]}")
+
+        # Replace the estimate with what the request actually cost, so the
+        # window reflects real spend rather than a heuristic.
+        try:
+            usage = response.json().get("usage") or {}
+            actual = usage.get("total_tokens") or (
+                usage.get("prompt_tokens", 0) + usage.get("completion_tokens", 0)
+            )
+            self._limiter.record_actual_tokens(int(actual), estimated)
+        except (ValueError, TypeError, AttributeError):
+            pass
+
+        self._limiter.reward()
+        return response
 
     # ---- request ----------------------------------------------------------
 
@@ -124,25 +238,7 @@ class GroqClient(BaseClient):
             ]
             body["tool_choice"] = "auto"
 
-        try:
-            response = self._http.post(
-                ENDPOINT,
-                headers={"Authorization": f"Bearer {self._key}"},
-                json=body,
-            )
-        except httpx.HTTPError as exc:
-            raise TransientError(f"groq transport: {exc}") from exc
-
-        if response.status_code == 429:
-            raise RateLimited(
-                "groq rate limit",
-                retry_after_s=_retry_after(response),
-            )
-        if response.status_code >= 500:
-            raise TransientError(f"groq {response.status_code}: {response.text[:200]}")
-        if response.status_code != 200:
-            raise ProviderError(f"groq {response.status_code}: {response.text[:400]}")
-        return response.json()
+        return self._send(body).json()
 
     # ---- response ---------------------------------------------------------
 
@@ -181,6 +277,81 @@ class GroqClient(BaseClient):
             stop = "tool_use"
         return message, usage, stop
 
+    # ---- structured output (judge entry point) ---------------------------
+
+    def generate_json(
+        self,
+        prompt: str,
+        schema: dict[str, Any],
+        *,
+        system: str | None = None,
+        max_tokens: int = 2048,
+        temperature: float = 0.0,
+    ) -> tuple[dict[str, Any], Usage, str]:
+        """Schema-constrained JSON. Mirrors GeminiClient.generate_json.
+
+        Groq's `json_schema` mode requires `additionalProperties: false`
+        and every property listed in `required` when strict is set, so the
+        schema is normalised here rather than at every call site.
+        """
+        strict_schema = dict(schema)
+        strict_schema.setdefault("additionalProperties", False)
+        strict_schema.setdefault("required", sorted(schema.get("properties", {})))
+
+        messages: list[dict[str, Any]] = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+
+        body = {
+            "model": self.model,
+            "messages": messages,
+            "max_tokens": max_tokens,
+            "temperature": temperature,
+            "response_format": {
+                "type": "json_schema",
+                "json_schema": {
+                    "name": "structured_output",
+                    "schema": strict_schema,
+                    "strict": True,
+                },
+            },
+        }
+
+        import time
+
+        last: Exception | None = None
+        for attempt in range(self.max_retries):
+            try:
+                raw = self._send(body).json()
+                break
+            except (RateLimited, TransientError) as exc:
+                last = exc
+                delay = getattr(exc, "retry_after_s", None) or self.backoff_base_s * (
+                    2**attempt
+                )
+                time.sleep(delay)
+        else:
+            raise ProviderError(
+                f"groq json failed after {self.max_retries} attempts"
+            ) from last
+
+        raw_usage = raw.get("usage") or {}
+        usage = self._with_cost(
+            Usage(
+                input_tokens=raw_usage.get("prompt_tokens", 0),
+                output_tokens=raw_usage.get("completion_tokens", 0),
+            )
+        )
+        content = raw["choices"][0]["message"].get("content") or ""
+        try:
+            parsed = json.loads(content)
+        except json.JSONDecodeError as exc:
+            raise ProviderError(
+                f"judge returned non-JSON despite json_schema: {content[:200]}"
+            ) from exc
+        return parsed, usage, raw.get("model", self.model)
+
     def close(self) -> None:
         self._http.close()
 
@@ -208,4 +379,4 @@ def _retry_after(response: httpx.Response) -> float | None:
     return None
 
 
-__all__ = ["GroqClient", "PRICES"]
+__all__ = ["PRICES", "GroqClient"]

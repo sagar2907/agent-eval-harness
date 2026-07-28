@@ -20,9 +20,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Sequence
+from typing import Any
 
 from aeh.providers.base import (
     Completion,
@@ -261,9 +262,9 @@ class ReplayClient:
 
 
 __all__ = [
+    "CassetteMiss",
+    "ReplayClient",
     "ScriptedClient",
     "ScriptedTurn",
-    "ReplayClient",
-    "CassetteMiss",
     "request_fingerprint",
 ]

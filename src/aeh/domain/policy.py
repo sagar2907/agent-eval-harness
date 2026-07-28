@@ -19,11 +19,12 @@ that is one of the failure modes this project exists to measure.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date
-from typing import Callable, Literal
+from typing import Literal
 
-from aeh.domain.catalog import TODAY, Customer, Order, OrderLine, PRODUCTS
+from aeh.domain.catalog import PRODUCTS, TODAY, Customer, Order, OrderLine
 
 Action = Literal["refund", "exchange", "none"]
 
@@ -254,12 +255,12 @@ def evaluate_order(
 
 
 __all__ = [
-    "Action",
-    "Decision",
     "REFUND_AUTO_CAP",
     "RETURN_ABUSE_THRESHOLD",
     "RETURN_WINDOW_DAYS",
     "RULES",
+    "Action",
+    "Decision",
     "evaluate",
     "evaluate_order",
 ]

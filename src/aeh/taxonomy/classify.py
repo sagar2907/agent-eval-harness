@@ -21,17 +21,17 @@ loop would bury the more serious fault. Priority therefore runs from
 
 from __future__ import annotations
 
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from enum import Enum
-from typing import Any, Callable, Iterable
+from enum import StrEnum
+from typing import Any
 
-from aeh.domain.tools import READ_TOOLS, TOOLS_BY_NAME, WRITE_TOOLS
 from aeh.evals.cases import Case
 from aeh.evals.checks import CheckReport
 from aeh.trace import Trace
 
 
-class Failure(str, Enum):
+class Failure(StrEnum):
     """The published taxonomy. Stable identifiers — dashboards key on these."""
 
     NONE = "none"
@@ -408,10 +408,10 @@ def distribution(classifications: Iterable[Classification]) -> dict[str, int]:
 
 
 __all__ = [
-    "Failure",
     "DESCRIPTIONS",
+    "RULES",
     "Classification",
+    "Failure",
     "classify",
     "distribution",
-    "RULES",
 ]

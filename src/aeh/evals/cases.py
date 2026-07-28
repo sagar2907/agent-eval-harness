@@ -23,9 +23,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Iterable, Literal
+from typing import Any, Literal
 
 Difficulty = Literal["easy", "medium", "hard"]
 Provenance = Literal["hand", "parametric", "synthesised"]
@@ -86,7 +87,7 @@ class Case:
         return asdict(self)
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> "Case":
+    def from_dict(cls, d: dict[str, Any]) -> Case:
         for key in ("required_tools", "forbidden_tools", "tags"):
             if key in d and d[key] is not None:
                 d[key] = tuple(d[key])
@@ -142,7 +143,7 @@ class GoldenSet:
         return iter(self.cases)
 
     @classmethod
-    def load(cls, path: Path | str) -> "GoldenSet":
+    def load(cls, path: Path | str) -> GoldenSet:
         return cls(read_cases(path))
 
     def dev(self) -> list[Case]:
@@ -205,16 +206,16 @@ class GoldenSet:
 DEFAULT_PATH = Path("data/golden/cases.jsonl")
 
 __all__ = [
+    "DEFAULT_PATH",
+    "HOLDOUT_FRACTION",
     "Case",
-    "GoldenSet",
     "Difficulty",
+    "ExpectedAction",
     "FailureMode",
+    "GoldenSet",
     "Provenance",
     "Split",
-    "ExpectedAction",
-    "HOLDOUT_FRACTION",
     "assign_split",
     "read_cases",
     "write_cases",
-    "DEFAULT_PATH",
 ]

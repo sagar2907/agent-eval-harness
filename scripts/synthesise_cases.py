@@ -37,10 +37,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from aeh.domain.catalog import CUSTOMERS, ORDERS, PRODUCTS  # noqa: E402
-from aeh.domain.policy import evaluate  # noqa: E402
-from aeh.evals.cases import Case, GoldenSet, assign_split, write_cases  # noqa: E402
-from aeh.providers.factory import build_judge_client  # noqa: E402
+from aeh.domain.catalog import CUSTOMERS, ORDERS, PRODUCTS
+from aeh.domain.policy import evaluate
+from aeh.evals.cases import Case, GoldenSet, assign_split, write_cases
+from aeh.providers.factory import build_judge_client
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "data" / "golden" / "cases.jsonl"

@@ -1,0 +1,38 @@
+[project]
+name = "agent-eval-harness"
+version = "0.1.0"
+description = "Evaluation harness for an LLM tool agent, with a CI regression gate"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 92
+target-version = "py311"
+src = ["src"]
+
+[tool.ruff.lint]
+select = [
+    "E",    # pycodestyle
+    "F",    # pyflakes
+    "I",    # import sorting
+    "UP",   # pyupgrade
+    "B",    # bugbear
+    "RUF",  # ruff-specific
+]
+ignore = [
+    "E501",   # line length is handled by the formatter, not the linter
+    "B008",   # function call in default arg — dataclass field() is fine
+]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests and scripts insert src/ on sys.path before importing the package,
+# so module-level imports legitimately follow executable code. The E402
+# noqa markers on those lines are meaningful, which is why E402 is
+# selected above rather than left at ruff's default (off).
+"tests/*" = ["E402"]
+"scripts/*" = ["E402"]
+"dashboard/*" = ["E402"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = ["ignore::DeprecationWarning"]

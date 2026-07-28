@@ -235,4 +235,4 @@ def _retry_delay(response: httpx.Response) -> float | None:
     return None
 
 
-__all__ = ["GeminiClient", "PRICES"]
+__all__ = ["PRICES", "GeminiClient"]

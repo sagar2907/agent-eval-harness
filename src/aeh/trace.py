@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -36,7 +36,7 @@ SCHEMA_VERSION = 1
 
 
 def _now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return datetime.now(UTC).isoformat()
 
 
 def _new_id() -> str:
@@ -176,7 +176,7 @@ class Trace:
         return path
 
     @classmethod
-    def load(cls, path: Path | str) -> "Trace":
+    def load(cls, path: Path | str) -> Trace:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         version = data.get("schema_version", 0)
         if version != SCHEMA_VERSION:
@@ -188,6 +188,6 @@ class Trace:
         return cls(spans=spans, usage=usage, **data)
 
     @classmethod
-    def load_run(cls, run_id: str, root: Path | str = "traces") -> list["Trace"]:
+    def load_run(cls, run_id: str, root: Path | str = "traces") -> list[Trace]:
         directory = Path(root) / run_id
         return [cls.load(p) for p in sorted(directory.glob("*.json"))]
